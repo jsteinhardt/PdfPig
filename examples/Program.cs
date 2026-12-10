@@ -69,7 +69,7 @@
                     () => GenerateDocumentWithCompositeFont.Run(Path.Combine(filesDirectory, "..", "..", "Fonts", "TrueType", "Roboto-Regular.ttf")))
                 },
                 {11,
-                    ("Add XMP metadata to an existing document with an incremental update",
+                    ("Add XMP metadata and a title to an existing document with an incremental update",
                     () => AddXmpMetadataWithIncrementalUpdate.Run(Path.Combine(filesDirectory, "data.pdf")))
                 },
                 {12,

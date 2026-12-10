@@ -25,6 +25,7 @@ namespace UglyToad.PdfPig.Writer
         private readonly List<(StringToken Name, StreamToken Stream, string? Description, AssociatedFileRelationship Relationship)> embeddedFiles = new();
         private readonly List<StringToken> removedEmbeddedFiles = new();
         private long nextObjectNumber;
+        private IndirectReference? informationReference;
 
         /// <summary>
         /// Create a new <see cref="PdfIncrementalUpdateBuilder"/> for the document.
@@ -187,10 +188,41 @@ namespace UglyToad.PdfPig.Writer
         }
 
         /// <summary>
+        /// Sets the document information dictionary, which replaces that of the document completely. To change only some
+        /// entries, start from <see cref="Content.DocumentInformation.DocumentInformationDictionary"/>.
+        /// The XMP metadata, which in PDF/A-1 documents must have the same values, is not changed.
+        /// PDF/A-4 allows only a ModDate entry, and only if the catalog has a PieceInfo entry, otherwise <see cref="Build()"/>
+        /// throws a <see cref="NotSupportedException"/>.
+        /// </summary>
+        /// <param name="information">The document information dictionary.</param>
+        public void SetDocumentInformation(DictionaryToken information)
+        {
+            if (information is null)
+            {
+                throw new ArgumentNullException(nameof(information));
+            }
+
+            if (informationReference is not null)
+            {
+                objects[informationReference.Value] = information;
+            }
+            else if (document.Structure.Trailer.Info is IndirectReferenceToken existing
+                && document.Structure.CrossReferenceTable.ObjectOffsets.ContainsKey(existing.Data))
+            {
+                ReplaceObject(existing.Data, information);
+                informationReference = existing.Data;
+            }
+            else
+            {
+                informationReference = AddObject(information).Data;
+            }
+        }
+
+        /// <summary>
         /// Builds the updated document.
         /// </summary>
         /// <returns>The bytes of the original document followed by the update.</returns>
-        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a PDF/A document other than PDF/A-3.</exception>
+        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a PDF/A document other than PDF/A-3, or sets document information that PDF/A-4 does not allow.</exception>
         public byte[] Build()
         {
             using var output = new MemoryStream();
@@ -202,7 +234,7 @@ namespace UglyToad.PdfPig.Writer
         /// Writes the updated document, the bytes of the original document followed by the update, to the stream.
         /// </summary>
         /// <param name="output">The stream to write to.</param>
-        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a PDF/A document other than PDF/A-3.</exception>
+        /// <exception cref="NotSupportedException">The update adds or removes embedded files of a PDF/A document other than PDF/A-3, or sets document information that PDF/A-4 does not allow.</exception>
         public void Build(Stream output)
         {
             if (output is null)
@@ -212,6 +244,11 @@ namespace UglyToad.PdfPig.Writer
 
             // The embedded files are written to a copy, so that the builder can build again.
             var updatedObjects = embeddedFiles.Count > 0 || removedEmbeddedFiles.Count > 0 ? WithEmbeddedFiles() : objects;
+
+            if (informationReference is not null)
+            {
+                CheckInformationForPdfA4(informationReference.Value, updatedObjects);
+            }
 
             // The size is one greater than the highest object number (ISO 32000-1, 7.5.5), which may belong to an embedded file.
             var size = Math.Max(nextObjectNumber, updatedObjects.Keys.Max(x => (long?)x.ObjectNumber + 1) ?? 0);
@@ -252,6 +289,24 @@ namespace UglyToad.PdfPig.Writer
             }
 
             update.WriteTo(output);
+        }
+
+        // ISO 19005-4, 6.1.3.
+        private void CheckInformationForPdfA4(IndirectReference reference, IReadOnlyDictionary<IndirectReference, IToken> state)
+        {
+            if (Resolve(new IndirectReferenceToken(document.Structure.Trailer.Root), state) is not DictionaryToken catalog
+                || GetPdfAPart(catalog, state) != 4)
+            {
+                return;
+            }
+
+            if (state[reference] is not DictionaryToken { Data.Count: 1 } information
+                || !information.ContainsKey(NameToken.ModDate)
+                || !catalog.ContainsKey(NameToken.Create("PieceInfo")))
+            {
+                throw new NotSupportedException(
+                    "PDF/A-4 allows only a ModDate entry in the document information dictionary, and only if the catalog has a PieceInfo entry.");
+            }
         }
 
         private Dictionary<IndirectReference, IToken> WithEmbeddedFiles()
@@ -735,6 +790,11 @@ namespace UglyToad.PdfPig.Writer
                 {
                     trailer[NameToken.Create(entry.Key)] = entry.Value;
                 }
+            }
+
+            if (informationReference is not null)
+            {
+                trailer[NameToken.Info] = new IndirectReferenceToken(informationReference.Value);
             }
 
             trailer[NameToken.Size] = new NumericToken(size);

@@ -15,6 +15,7 @@ namespace UglyToad.PdfPig.Tests.Writer
         private const string FileSpecification = "<< /Type /Filespec /F (a.txt) /UF (a.txt) /EF << /F 5 0 R >> >>";
         private const string EmbeddedFile = "<< /Type /EmbeddedFile /Length 5 >>\nstream\nhello\nendstream";
         private const string PdfA3Identification = "<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>";
+        private const string PdfA4Identification = "<pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev>";
 
         [Fact]
         public void AddedObjectIsAppendedAfterTheOriginalBytes()
@@ -221,6 +222,180 @@ namespace UglyToad.PdfPig.Tests.Writer
 
             Assert.Equal(2, identifier.Count);
             Assert.Equal(identifier[0].Data, identifier[1].Data);
+        }
+
+        [Fact]
+        public void DocumentWithoutInformationGetsOne()
+        {
+            using var document = PdfDocument.Open(CreateDocument("<< /Type /Catalog /Pages 2 0 R >>", Pages, Page));
+            Assert.Null(document.Structure.Trailer.Info);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Added title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal("Added title", updatedDocument.Information.Title);
+
+            // The original has /Size 4, so the information dictionary is the first new object.
+            Assert.Equal(new IndirectReferenceToken(new IndirectReference(4, 0)), updatedDocument.Structure.Trailer.Info);
+        }
+
+        [Fact]
+        public void InformationOfDocumentIsReplaced()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("data.pdf"));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Updated title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+
+            // data.pdf: trailer << /Size 17 /Root 15 0 R /Info 16 0 R >>, the information dictionary has a /Producer.
+            var trailer = updatedDocument.Structure.Trailer;
+            Assert.Equal(new IndirectReferenceToken(new IndirectReference(16, 0)), trailer.Info);
+            Assert.Equal(17, trailer.Size);
+            Assert.Equal("Updated title", updatedDocument.Information.Title);
+            Assert.Null(updatedDocument.Information.Producer);
+        }
+
+        [Theory]
+        [InlineData("/Info << /Title (Old) >>")]
+        [InlineData("/Info 9 0 R")]
+        public void InformationThatIsNotAnObjectOfTheDocumentIsAdded(string information)
+        {
+            var original = Encoding.ASCII.GetString(CreateDocument("<< /Type /Catalog /Pages 2 0 R >>", Pages, Page));
+            using var document = PdfDocument.Open(Encoding.ASCII.GetBytes(original.Replace("/Root 1 0 R >>", $"/Root 1 0 R {information} >>")));
+            Assert.NotNull(document.Structure.Trailer.Info);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Updated title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal(new IndirectReferenceToken(new IndirectReference(4, 0)), updatedDocument.Structure.Trailer.Info);
+            Assert.Equal("Updated title", updatedDocument.Information.Title);
+        }
+
+        [Fact]
+        public void InformationSetTwiceIsWrittenOnce()
+        {
+            using var document = PdfDocument.Open(CreateDocument("<< /Type /Catalog /Pages 2 0 R >>", Pages, Page));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("First title")));
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Second title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal(new IndirectReferenceToken(new IndirectReference(4, 0)), updatedDocument.Structure.Trailer.Info);
+            Assert.Equal(5, updatedDocument.Structure.Trailer.Size);
+            Assert.Equal("Second title", updatedDocument.Information.Title);
+        }
+
+        [Fact]
+        public void InformationInObjectStreamIsReplacedInUpdateWithCrossReferenceStream()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Updated title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+
+            // Object 3, the information dictionary with /Creator (Master PDF Editor), is in object stream 84.
+            Assert.Equal(CrossReferenceType.Stream, updatedDocument.Structure.CrossReferenceTable.Parts[0].Type);
+            Assert.Equal(new IndirectReferenceToken(new IndirectReference(3, 0)), updatedDocument.Structure.Trailer.Info);
+            Assert.Equal("Updated title", updatedDocument.Information.Title);
+            Assert.Null(updatedDocument.Information.Creator);
+        }
+
+        [Fact]
+        public void DocumentWithCrossReferenceStreamGetsInformation()
+        {
+            // The cross-reference stream of the file has /Size 86 and /Info 3 0 R, which is overwritten with spaces.
+            var original = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+            original.AsSpan(original.AsSpan().IndexOf("/Info 3 0 R"u8), "/Info 3 0 R"u8.Length).Fill((byte)' ');
+
+            using var document = PdfDocument.Open(original);
+            Assert.Null(document.Structure.Trailer.Info);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Added title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal(CrossReferenceType.Stream, updatedDocument.Structure.CrossReferenceTable.Parts[0].Type);
+            Assert.Equal(new IndirectReferenceToken(new IndirectReference(86, 0)), updatedDocument.Structure.Trailer.Info);
+            Assert.Equal("Added title", updatedDocument.Information.Title);
+        }
+
+        [Theory]
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R /PieceInfo << >> >>", "Title")]
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R /PieceInfo << >> >>", "ModDate Title")]
+        [InlineData("<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>", "ModDate")]
+        public void InformationThatPdfA4DoesNotAllowIsRejected(string catalog, string keys)
+        {
+            using var document = PdfDocument.Open(CreateDocument(catalog, Pages, Page, Metadata(PdfA4Identification)));
+
+            var information = DictionaryToken.Empty;
+            foreach (var key in keys.Split(' '))
+            {
+                information = information.With(key, new StringToken("D:20261209120000Z"));
+            }
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(information);
+
+            Assert.Throws<NotSupportedException>(() => builder.Build());
+        }
+
+        [Fact]
+        public void PdfA4DocumentWhoseUpdateRemovesPieceInfoIsRejected()
+        {
+            using var document = PdfDocument.Open(CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R /PieceInfo << >> >>", Pages, Page, Metadata(PdfA4Identification)));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.ReplaceObject(document.Structure.Trailer.Root, document.Structure.Catalog.CatalogDictionary.Without("PieceInfo"));
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.ModDate, new StringToken("D:20261209120000Z")));
+
+            Assert.Throws<NotSupportedException>(() => builder.Build());
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void PdfA4DocumentWithPieceInfoGetsModificationDate(bool pieceInfoInOriginal)
+        {
+            var catalog = pieceInfoInOriginal
+                ? "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R /PieceInfo << >> >>"
+                : "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>";
+            using var document = PdfDocument.Open(CreateDocument(catalog, Pages, Page, Metadata(PdfA4Identification)));
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            if (!pieceInfoInOriginal)
+            {
+                builder.ReplaceObject(document.Structure.Trailer.Root, document.Structure.Catalog.CatalogDictionary.With("PieceInfo", DictionaryToken.Empty));
+            }
+
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.ModDate, new StringToken("D:20261209120000Z")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal("D:20261209120000Z", updatedDocument.Information.ModifiedDate);
+        }
+
+        [Fact]
+        public void PdfA3DocumentGetsInformationAndKeepsItsMetadata()
+        {
+            using var document = PdfDocument.Open(CreateDocument(
+                "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>", Pages, Page, Metadata(PdfA3Identification)));
+            Assert.True(document.TryGetXmpMetadata(out var metadata));
+            var xmp = metadata.GetXmlBytes().ToArray();
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.SetDocumentInformation(DictionaryToken.Empty.With(NameToken.Title, new StringToken("Updated title")));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal("Updated title", updatedDocument.Information.Title);
+            Assert.True(updatedDocument.TryGetXmpMetadata(out var updatedMetadata));
+            Assert.Equal(xmp, updatedMetadata.GetXmlBytes().ToArray());
         }
 
         [Fact]

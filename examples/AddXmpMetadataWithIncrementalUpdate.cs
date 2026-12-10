@@ -37,6 +37,10 @@ namespace UglyToad.Examples
             var catalog = document.Structure.Catalog.CatalogDictionary;
             builder.ReplaceObject(document.Structure.Trailer.Root, catalog.With(NameToken.Metadata, metadata));
 
+            // The document information dictionary gets the same title, the other entries stay.
+            var information = document.Information.DocumentInformationDictionary ?? DictionaryToken.Empty;
+            builder.SetDocumentInformation(information.With(NameToken.Title, new StringToken("Added with an incremental update")));
+
             var fileBytes = builder.Build();
 
             try
