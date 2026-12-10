@@ -32,6 +32,7 @@ namespace UglyToad.PdfPig.Writer
         private readonly Dictionary<int, PdfPageBuilder> pages = new Dictionary<int, PdfPageBuilder>();
         private readonly Dictionary<Guid, FontStored> fonts = new Dictionary<Guid, FontStored>();
         private readonly List<(StringToken Name, Dictionary<NameToken, IToken> FileSpecification, AssociatedFileRelationship Relationship)> embeddedFiles = new();
+        private readonly Dictionary<IndirectReference, (double Width, double Height)> formXObjectSizes = new();
         private bool completed = false;
         private int fontId = 0;
         private double version = 1.7;
@@ -312,6 +313,35 @@ namespace UglyToad.PdfPig.Writer
         }
 
         /// <summary>
+        /// Adds a page as a form XObject, which <see cref="PdfPageBuilder.AddFormXObject"/> places on pages of this document, for
+        /// example as a background or several pages on one page. The form XObject has the content of the page without its
+        /// annotations, in the crop box turned by the rotation of the page, so that it is as wide and as high as the page.
+        /// </summary>
+        /// <param name="source">The document of the page.</param>
+        /// <param name="pageNumber">The page number, starting at 1.</param>
+        /// <returns>The reference to the form XObject.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The document has no page with this number.</exception>
+        public IndirectReferenceToken AddPageAsFormXObject(PdfDocument source, int pageNumber)
+        {
+            if (source is null)
+            {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            GetPageInfos(source, GetCopies(source.Structure.TokenScanner));
+
+            var (form, width, height) = PageFormXObjectFactory.Create(source, pageNumber, x => CopyToken(source.Structure.TokenScanner, x));
+            var reference = context.WriteToken(form);
+            formXObjectSizes[reference.Data] = (width, height);
+            return reference;
+        }
+
+        internal bool TryGetFormXObjectSize(IndirectReference reference, out (double Width, double Height) size)
+        {
+            return formXObjectSizes.TryGetValue(reference, out size);
+        }
+
+        /// <summary>
         /// Add a new page with the specified size, this page will be included in the output when <see cref="Build"/> is called.
         /// </summary>
         /// <param name="width">The width of the page in points.</param>
@@ -376,13 +406,18 @@ namespace UglyToad.PdfPig.Writer
 
         internal IToken CopyToken(IPdfTokenScanner source, IToken token)
         {
+            return WriterUtil.CopyToken(context, token, source, GetCopies(source));
+        }
+
+        private Dictionary<IndirectReference, IndirectReferenceToken> GetCopies(IPdfTokenScanner source)
+        {
             if (!existingCopies.TryGetValue(source, out var refs))
             {
                 refs = new Dictionary<IndirectReference, IndirectReferenceToken>();
                 existingCopies.Add(source, refs);
             }
 
-            return WriterUtil.CopyToken(context, token, source, refs);
+            return refs;
         }
 
         private sealed class PageInfo(DictionaryToken page, IReadOnlyList<DictionaryToken> parents)
@@ -392,17 +427,33 @@ namespace UglyToad.PdfPig.Writer
             public IReadOnlyList<DictionaryToken> Parents { get; } = parents;
         }
 
-        private static IEnumerable<IndirectReference> PageTreeReferences(PageTreeNode node)
+        private Dictionary<int, PageInfo> GetPageInfos(PdfDocument document, Dictionary<IndirectReference, IndirectReferenceToken> refs)
         {
-            yield return node.Reference;
-
-            foreach (var child in node.Children ?? Array.Empty<PageTreeNode>())
+            if (!existingTrees.TryGetValue(document, out var pagesInfos))
             {
-                foreach (var reference in PageTreeReferences(child))
+                pagesInfos = new Dictionary<int, PageInfo>();
+                int i = 1;
+                foreach (var (pageDict, parents) in WriterUtil.WalkTree(document.Structure.Catalog.Pages.PageTree))
                 {
-                    yield return reference;
+                    pagesInfos[i] = new PageInfo(pageDict, parents);
+                    i++;
+                }
+
+                existingTrees.Add(document, pagesInfos);
+
+                // Page tree nodes are rebuilt on Build, so a stray reference to one (e.g. a private
+                // key pointing back at its page) must not copy the source page tree.
+                var nullReference = context.WriteToken(NullToken.Instance);
+                foreach (var nodeReference in WriterUtil.PageTreeReferences(document.Structure.Catalog.Pages.PageTree))
+                {
+                    if (!refs.ContainsKey(nodeReference))
+                    {
+                        refs.Add(nodeReference, nullReference);
+                    }
                 }
             }
+
+            return pagesInfos;
         }
 
         private readonly ConditionalWeakTable<IPdfTokenScanner, Dictionary<IndirectReference, IndirectReferenceToken>> existingCopies = new();
@@ -431,35 +482,8 @@ namespace UglyToad.PdfPig.Writer
         /// <returns>A builder for editing the page.</returns>
         public PdfPageBuilder AddPage(PdfDocument document, int pageNumber, AddPageOptions options)
         {
-            if (!existingCopies.TryGetValue(document.Structure.TokenScanner, out var refs))
-            {
-                refs = new Dictionary<IndirectReference, IndirectReferenceToken>();
-                existingCopies.Add(document.Structure.TokenScanner, refs);
-            }
-
-            if (!existingTrees.TryGetValue(document, out var pagesInfos))
-            {
-                pagesInfos = new Dictionary<int, PageInfo>();
-                int i = 1;
-                foreach (var (pageDict, parents) in WriterUtil.WalkTree(document.Structure.Catalog.Pages.PageTree))
-                {
-                    pagesInfos[i] = new PageInfo(pageDict, parents);
-                    i++;
-                }
-
-                existingTrees.Add(document, pagesInfos);
-
-                // Page tree nodes are rebuilt on Build, so a stray reference to one (e.g. a private
-                // key pointing back at its page) must not copy the source page tree.
-                var nullReference = context.WriteToken(NullToken.Instance);
-                foreach (var nodeReference in PageTreeReferences(document.Structure.Catalog.Pages.PageTree))
-                {
-                    if (!refs.ContainsKey(nodeReference))
-                    {
-                        refs.Add(nodeReference, nullReference);
-                    }
-                }
-            }
+            var refs = GetCopies(document.Structure.TokenScanner);
+            var pagesInfos = GetPageInfos(document, refs);
 
             if (!pagesInfos.TryGetValue(pageNumber, out PageInfo? pageInfo))
             {

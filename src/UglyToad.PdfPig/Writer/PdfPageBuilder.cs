@@ -695,19 +695,52 @@
         /// </summary>
         public void AddImage(AddedImage image, PdfRectangle placementRectangle)
         {
+            // An image fills the unit square, so the scale is the size of the placement rectangle.
+            AddXObject(new IndirectReferenceToken(image.Reference), placementRectangle.Width, placementRectangle.Height, placementRectangle.BottomLeft);
+        }
+
+        /// <summary>
+        /// Places a page that <see cref="PdfDocumentBuilder.AddPageAsFormXObject"/> added, scaled to fill the rectangle.
+        /// </summary>
+        /// <param name="formXObject">The reference that <see cref="PdfDocumentBuilder.AddPageAsFormXObject"/> returned.</param>
+        /// <param name="placementRectangle">The rectangle that the page fills.</param>
+        /// <exception cref="ArgumentException">The form XObject was not added with <see cref="PdfDocumentBuilder.AddPageAsFormXObject"/> of this document.</exception>
+        public void AddFormXObject(IndirectReferenceToken formXObject, PdfRectangle placementRectangle)
+        {
+            if (formXObject is null)
+            {
+                throw new ArgumentNullException(nameof(formXObject));
+            }
+
+            if (!documentBuilder.TryGetFormXObjectSize(formXObject.Data, out var size))
+            {
+                throw new ArgumentException(
+                    $"The form XObject {formXObject.Data} was not added with {nameof(PdfDocumentBuilder.AddPageAsFormXObject)}.", nameof(formXObject));
+            }
+
+            // A page without an area shows nothing and cannot be scaled.
+            if (size.Width <= 0 || size.Height <= 0)
+            {
+                return;
+            }
+
+            AddXObject(formXObject, placementRectangle.Width / size.Width, placementRectangle.Height / size.Height, placementRectangle.BottomLeft);
+        }
+
+        private void AddXObject(IndirectReferenceToken xObject, double scaleX, double scaleY, PdfPoint position)
+        {
             var resources = pageDictionary.GetOrCreateDict(NameToken.Resources);
             var xObjects = resources.GetOrCreateDict(NameToken.Xobject);
 
             var key = NameToken.Create(xobjectsNames.NewName());
-            xObjects[key] = new IndirectReferenceToken(image.Reference);
+            xObjects[key] = xObject;
 
             currentStream.Add(Push.Value);
-            // This needs to be the placement rectangle.
             currentStream.Add(new ModifyCurrentTransformationMatrix(new[]
             {
-                placementRectangle.Width, 0,
-                0, placementRectangle.Height,
-                placementRectangle.BottomLeft.X, placementRectangle.BottomLeft.Y
+                scaleX, 0,
+                0, scaleY,
+                position.X, position.Y
             }));
             currentStream.Add(new InvokeNamedXObject(key));
             currentStream.Add(Pop.Value);

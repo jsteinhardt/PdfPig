@@ -183,6 +183,26 @@
                 }
             }
         }
+
+        /// <summary>
+        /// The references of all nodes of the page tree.
+        /// </summary>
+        internal static IEnumerable<IndirectReference> PageTreeReferences(PageTreeNode root)
+        {
+            var pending = new Stack<PageTreeNode>();
+            pending.Push(root);
+
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                yield return node.Reference;
+
+                foreach (var child in node.Children ?? Array.Empty<PageTreeNode>())
+                {
+                    pending.Push(child);
+                }
+            }
+        }
     }
 
 }

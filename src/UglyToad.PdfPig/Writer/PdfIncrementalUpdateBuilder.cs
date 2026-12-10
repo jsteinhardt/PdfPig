@@ -6,11 +6,13 @@ namespace UglyToad.PdfPig.Writer
     using System.Globalization;
     using System.IO;
     using System.Linq;
+    using System.Runtime.CompilerServices;
     using System.Xml;
     using System.Xml.Linq;
     using Core;
     using CrossReference;
     using Graphics.Operations;
+    using Tokenization.Scanner;
     using Tokens;
     using Xmp;
 
@@ -20,6 +22,8 @@ namespace UglyToad.PdfPig.Writer
     /// </summary>
     public sealed class PdfIncrementalUpdateBuilder
     {
+        // The objects copied from other documents, so that each is copied once.
+        private readonly ConditionalWeakTable<IPdfTokenScanner, Dictionary<IndirectReference, IndirectReferenceToken>> copiedObjects = new();
         private readonly PdfDocument document;
         private readonly Dictionary<IndirectReference, IToken> objects = new Dictionary<IndirectReference, IToken>();
         private readonly List<(StringToken Name, StreamToken Stream, string? Description, AssociatedFileRelationship Relationship)> embeddedFiles = new();
@@ -69,10 +73,51 @@ namespace UglyToad.PdfPig.Writer
                 throw new ArgumentNullException(nameof(token));
             }
 
-            var reference = new IndirectReference(nextObjectNumber++, 0);
+            var reference = ReserveReference();
             objects[reference] = token;
 
             return new IndirectReferenceToken(reference);
+        }
+
+        /// <summary>
+        /// Adds a page as a form XObject, for example to place it on a page as a background or several pages on one page.
+        /// The form XObject has the content of the page without its annotations, in the crop box turned by the rotation of the
+        /// page with its lower left corner at the origin, so that it is as wide and as high as the page. A page of another
+        /// document is copied with the objects it uses, a page of the updated document uses its objects.
+        /// </summary>
+        /// <param name="source">The document of the page.</param>
+        /// <param name="pageNumber">The page number, starting at 1.</param>
+        /// <returns>The reference to the form XObject.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The document has no page with this number.</exception>
+        public IndirectReferenceToken AddPageAsFormXObject(PdfDocument source, int pageNumber)
+        {
+            if (source is null)
+            {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            Func<IToken, IToken> copy = x => x;
+            if (!ReferenceEquals(source, document))
+            {
+                var scanner = source.Structure.TokenScanner;
+                if (!copiedObjects.TryGetValue(scanner, out var copies))
+                {
+                    copies = new Dictionary<IndirectReference, IndirectReferenceToken>();
+                    copiedObjects.Add(scanner, copies);
+
+                    // As in PdfDocumentBuilder.AddPage, a reference back to a page must not copy the page tree of the source.
+                    var nullReference = AddObject(NullToken.Instance);
+                    foreach (var reference in WriterUtil.PageTreeReferences(source.Structure.Catalog.Pages.PageTree))
+                    {
+                        copies[reference] = nullReference;
+                    }
+                }
+
+                var writer = new CopiedObjectWriter(this);
+                copy = x => WriterUtil.CopyToken(writer, x, scanner, copies);
+            }
+
+            return AddObject(PageFormXObjectFactory.Create(source, pageNumber, copy).Form);
         }
 
         /// <summary>
@@ -773,6 +818,42 @@ namespace UglyToad.PdfPig.Writer
             }
 
             return position;
+        }
+
+        private IndirectReference ReserveReference()
+        {
+            return new IndirectReference(nextObjectNumber++, 0);
+        }
+
+        /// <summary>
+        /// Adds the objects that <see cref="WriterUtil.CopyToken"/> copies to the update.
+        /// </summary>
+        private sealed class CopiedObjectWriter(PdfIncrementalUpdateBuilder builder) : IPdfStreamWriter
+        {
+            public bool AttemptDeduplication { get; set; }
+
+            public Stream Stream => throw new NotSupportedException();
+
+            public bool WritingPageContents { get; set; }
+
+            public IndirectReferenceToken WriteToken(IToken token) => builder.AddObject(token);
+
+            public IndirectReferenceToken WriteToken(IToken token, IndirectReferenceToken indirectReference)
+            {
+                builder.objects[indirectReference.Data] = token;
+                return indirectReference;
+            }
+
+            public IndirectReferenceToken ReserveObjectNumber() => new IndirectReferenceToken(builder.ReserveReference());
+
+            public void InitializePdf(double version) => throw new NotSupportedException();
+
+            public void CompletePdf(IndirectReferenceToken catalogReference, IndirectReferenceToken? documentInformationReference = null) =>
+                throw new NotSupportedException();
+
+            public void Dispose()
+            {
+            }
         }
     }
 }

@@ -83,6 +83,10 @@
                 {14,
                     ("Rotate a page of an existing document with an incremental update",
                     () => RotatePageWithIncrementalUpdate.Run(Path.Combine(filesDirectory, "data.pdf")))
+                },
+                {15,
+                    ("Place two pages of a document side by side on one page",
+                    () => PlaceTwoPagesOnOnePage.Run(Path.Combine(filesDirectory, "Two Page Text Only - from libre office.pdf")))
                 }
             };
 
