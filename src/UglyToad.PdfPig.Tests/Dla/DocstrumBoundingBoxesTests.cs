@@ -1,8 +1,12 @@
 ﻿namespace UglyToad.PdfPig.Tests.Dla
 {
+    using UglyToad.PdfPig.Content;
+    using UglyToad.PdfPig.Core;
     using UglyToad.PdfPig.DocumentLayoutAnalysis.PageSegmenter;
     using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
     using UglyToad.PdfPig.Fonts.SystemFonts;
+    using UglyToad.PdfPig.PdfFonts;
+    using UglyToad.PdfPig.Tests.Integration;
 
     public class DocstrumBoundingBoxesTests
     {
@@ -165,6 +169,53 @@
                     Assert.Equal(expected[i], orderedBlocks[i].Text);
                 }
             }
+        }
+
+        [Theory]
+        [InlineData("BT /F1 0 Tf (invisible) Tj ET BT /F1 12 Tf 14 TL 72 700 Td (The first line) Tj ( of the paragraph) Tj")]
+        [InlineData("BT /F1 12 Tf 14 TL 72 700 Td (The first line) Tj /F1 0 Tf (invisible) Tj /F1 12 Tf ( of the paragraph) Tj")]
+        public void TextWithFontSizeZeroDoesNotSplitBlocks(string firstLine)
+        {
+            var content = firstLine + " T* (and the second line of it) Tj T* (and the last one) Tj ET";
+
+            var bytes = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+
+            using (var document = PdfDocument.Open(bytes))
+            {
+                var words = NearestNeighbourWordExtractor.Instance.GetWords(document.GetPage(1).Letters);
+                var blocks = DocstrumBoundingBoxes.Instance.GetBlocks(words);
+
+                Assert.Equal(["The first line of the paragraph\nand the second line of it\nand the last one", "i n v i s i b l e"], blocks.Select(b => b.Text));
+            }
+        }
+
+        [Fact]
+        public void WordsWithoutWidthAndHeightGetABlockForEachPlace()
+        {
+            Word[] words = [CreateWord("a", 0, 100, 10), CreateWord("x", 50, 50, 0), CreateWord("b", 105, 205, 10), CreateWord("y", 50, 50, 0),
+                CreateWord("z", 90, 90, 0), CreateWord(" ", 120, 120, 0)];
+
+            Assert.Equal(["a b", "x y", "z"], DocstrumBoundingBoxes.Instance.GetBlocks(words).Select(b => b.Text));
+        }
+
+        [Fact]
+        public void WordsWithEitherWidthOrHeightStayInTheirLine()
+        {
+            Word[] words = [CreateWord("a", 0, 100, 10), CreateWord("b", 105, 205, 0), CreateWord("c", 210, 210, 10), CreateWord("d", 215, 315, 10)];
+
+            Assert.Equal("a b c d", Assert.Single(DocstrumBoundingBoxes.Instance.GetBlocks(words)).Text);
+        }
+
+        private static Word CreateWord(string text, double left, double right, double height)
+        {
+            var bbox = new PdfRectangle(left, 0, right, height);
+            return new Word([new Letter(text, bbox, bbox, bbox.BottomLeft, bbox.BottomRight, bbox.Width, 10,
+                (FontDetails)null, TextRenderingMode.Fill, null, null, 10, 0)]);
         }
     }
 }

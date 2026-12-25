@@ -59,13 +59,27 @@
                 return Array.Empty<TextBlock>();
             }
 
-            return GetBlocks(wordList,
+            // Words without width and height, e.g. with font size 0, have no direction and no space between them.
+            // Those at the same place get a block of their own, so that the blocks of the other words do not depend on them.
+            var emptyBlocks = wordList
+                .Where(w => IsEmpty(w) && !string.IsNullOrWhiteSpace(w.Text))
+                .GroupBy(w => w.BoundingBox.BottomLeft)
+                .Select(g => new TextBlock([new TextLine(g.ToArray(), options.WordSeparator)], options.LineSeparator));
+
+            return GetBlocks(wordList.Where(w => !IsEmpty(w)).ToArray(),
                 options.WithinLineBounds, options.WithinLineMultiplier, options.WithinLineBinSize,
                 options.BetweenLineBounds, options.BetweenLineMultiplier, options.BetweenLineBinSize,
                 options.AngularDifferenceBounds,
                 options.Epsilon,
                 options.WordSeparator, options.LineSeparator,
-                options.MaxDegreeOfParallelism);
+                options.MaxDegreeOfParallelism)
+                .Concat(emptyBlocks)
+                .ToArray();
+        }
+
+        private static bool IsEmpty(Word word)
+        {
+            return word.BoundingBox.Width == 0 && word.BoundingBox.Height == 0;
         }
 
         /// <summary>
