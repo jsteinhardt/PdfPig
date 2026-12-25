@@ -168,6 +168,19 @@
         }
 
         [Fact]
+        public void HexTokenNotEqualWhenBytesDifferEvenIfTheTextMatches()
+        {
+            // The text leaves out the zero byte.
+            var oneByte = new HexToken("61".AsSpan());
+            var twoBytes = new HexToken("0061".AsSpan());
+
+            Assert.Equal(oneByte.Data, twoBytes.Data);
+
+            Assert.NotEqual(oneByte, twoBytes);
+            Assert.NotEqual(twoBytes, oneByte);
+        }
+
+        [Fact]
         public void NumericTokenIntAndDoubleWithSameValueAreEqual()
         {
             var integer = new NumericToken(1);

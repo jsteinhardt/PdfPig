@@ -210,6 +210,31 @@
         }
 
         [Fact]
+        public void ImagesWithDifferentHexadecimalColorTablesKeepTheirColors()
+        {
+            static string Image(string colorTable) =>
+                $"<< /Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB 1 {colorTable}] /Filter /ASCIIHexDecode /Length 4 >>\nstream\n0001\nendstream";
+
+            // The color tables differ only in the place of their zero bytes.
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /A 5 0 R /B 6 0 R >> >> /Contents 4 0 R >>",
+                "<< /Length 11 >>\nstream\n/A Do /B Do\nendstream",
+                Image("<000000FFFFFF>"),
+                Image("<FFFFFF000000>"));
+
+            using var document = PdfDocument.Open(pdf);
+
+            var colorTables = document.GetPage(1).GetImages()
+                .Select(image => Assert.IsType<IndexedColorSpaceDetails>(image.ColorSpaceDetails).ColorTable.ToArray())
+                .ToArray();
+            Assert.Equal(2, colorTables.Length);
+            Assert.Equal([0, 0, 0, 255, 255, 255], colorTables[0]);
+            Assert.Equal([255, 255, 255, 0, 0, 0], colorTables[1]);
+        }
+
+        [Fact]
         public void IndexedCalRgbColorSpaceImages()
         {
             var path = IntegrationHelpers.GetDocumentPath("MOZILLA-10084-0.pdf");

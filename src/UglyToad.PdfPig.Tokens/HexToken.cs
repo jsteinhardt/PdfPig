@@ -155,7 +155,16 @@ namespace UglyToad.PdfPig.Tokens
         /// <inheritdoc />
         public override int GetHashCode()
         {
-            return Data.GetHashCode();
+            var hash = new HashCode();
+#if NET6_0_OR_GREATER
+            hash.AddBytes(_bytes);
+#else
+            for (var i = 0; i < _bytes.Length; i++)
+            {
+                hash.Add(_bytes[i]);
+            }
+#endif
+            return hash.ToHashCode();
         }
 
         /// <inheritdoc />
@@ -177,7 +186,7 @@ namespace UglyToad.PdfPig.Tokens
                 return false;
             }
 
-            return Data == other.Data;
+            return Bytes.SequenceEqual(other.Bytes);
         }
 
         /// <summary>
