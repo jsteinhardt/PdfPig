@@ -507,6 +507,17 @@
         /// </summary>
         public static bool IntersectsWith(this PdfRectangle rectangle, PdfRectangle other)
         {
+            // A rectangle without width and height has to be inside the other one
+            if (rectangle.Width == 0 && rectangle.Height == 0)
+            {
+                return other.Contains(rectangle.BottomLeft);
+            }
+
+            if (other.Width == 0 && other.Height == 0)
+            {
+                return rectangle.Contains(other.BottomLeft);
+            }
+
             if (Math.Abs(rectangle.Rotation) < epsilon && Math.Abs(other.Rotation) < epsilon)
             {
                 if (rectangle.Left > other.Right || other.Left > rectangle.Right)

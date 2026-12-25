@@ -53,7 +53,7 @@
                 Span<int> counts = stackalloc int[OrientationBucketsCount];
                 for (int i = 0; i < letters.Count; i++)
                 {
-                    counts[GetOrientationBucket(letters[i].TextOrientation)]++;
+                    counts[GetOrientationBucket(letters[i])]++;
                 }
 
                 // Most pages have a single orientation: no need to copy the letters.
@@ -78,7 +78,7 @@
                 for (int i = letters.Count - 1; i >= 0; i--)
                 {
                     var letter = letters[i];
-                    int bucket = GetOrientationBucket(letter.TextOrientation);
+                    int bucket = GetOrientationBucket(letter);
                     buckets[bucket][--counts[bucket]] = letter;
                 }
 
@@ -109,12 +109,18 @@
             }
         }
 
-        private const int OrientationBucketsCount = 5;
+        private const int OrientationBucketsCount = 6;
         private const int OtherOrientationBucket = 4;
+        private const int NoOrientationBucket = 5;
 
-        private static int GetOrientationBucket(TextOrientation orientation)
+        private static int GetOrientationBucket(Letter letter)
         {
-            switch (orientation)
+            if (letter.BoundingBox.Width == 0 && letter.BoundingBox.Height == 0)
+            {
+                return NoOrientationBucket;
+            }
+
+            switch (letter.TextOrientation)
             {
                 case TextOrientation.Horizontal: return 0;
                 case TextOrientation.Rotate270: return 1;
@@ -231,6 +237,7 @@
             /// <summary>
             /// If <c>true</c>, letters will be grouped by <see cref="TextOrientation"/> before processing.
             /// The <see cref="DistanceMeasureAA"/> will be used on axis aligned letters, and the <see cref="DistanceMeasure"/> on others.
+            /// <para>Letters without width and height form a group of their own.</para>
             /// <para>If <c>false</c>, <see cref="DistanceMeasure"/> will be used for all letters, and <see cref="DistanceMeasureAA"/> won't be used.</para>
             /// <para>Default value is true.</para>
             /// </summary>

@@ -1596,6 +1596,20 @@
         }
 
         [Theory]
+        [InlineData(15, 15, true)]
+        [InlineData(10, 15, false)]
+        [InlineData(10, 10, false)]
+        [InlineData(25, 15, false)]
+        public void IntersectRectangleWithoutWidthAndHeight(double x, double y, bool expected)
+        {
+            var rectangle = new PdfRectangle(10, 10, 20, 20);
+            var point = new PdfRectangle(x, y, x, y);
+
+            Assert.Equal(expected, rectangle.Intersect(point).HasValue);
+            Assert.Equal(expected, point.Intersect(rectangle).HasValue);
+        }
+
+        [Theory]
         [MemberData(nameof(ContainsPointData))]
         public void ContainsPoint(PdfRectangle source, PdfPoint other, bool expected)
         {
@@ -1689,6 +1703,30 @@
             Assert.Equal(1, rotated.Width, PreciseDoubleComparer);
             Assert.Equal(1, rotated.Height, PreciseDoubleComparer);
             Assert.Equal(180, rotated.Rotation, PreciseDoubleComparer);
+        }
+
+        [Fact]
+        public void RectangleWithoutWidthAndHeightIsNotRotated()
+        {
+            var point = new PdfPoint(10, 20);
+            var rectangle = new PdfRectangle(point, point);
+
+            Assert.Equal(0, rectangle.Rotation);
+            Assert.Equal(0, default(PdfRectangle).Rotation);
+            Assert.Equal(0, TransformationMatrix.GetRotationMatrix(90).Transform(rectangle).Rotation);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(45)]
+        [InlineData(90)]
+        [InlineData(-90)]
+        public void RectangleWithEitherWidthOrHeightIsRotated(double angle)
+        {
+            var matrix = TransformationMatrix.GetRotationMatrix(angle);
+
+            Assert.Equal(angle, matrix.Transform(new PdfRectangle(10, 20, 15, 20)).Rotation, PreciseDoubleComparer);
+            Assert.Equal(angle, matrix.Transform(new PdfRectangle(10, 20, 10, 30)).Rotation, PreciseDoubleComparer);
         }
 
         [Theory]

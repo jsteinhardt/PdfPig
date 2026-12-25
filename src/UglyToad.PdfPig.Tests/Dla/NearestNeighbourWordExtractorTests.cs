@@ -5,6 +5,7 @@
     using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
     using UglyToad.PdfPig.Graphics.Core;
     using UglyToad.PdfPig.PdfFonts;
+    using UglyToad.PdfPig.Tests.Integration;
 
     public class NearestNeighbourWordExtractorTests
     {
@@ -253,6 +254,43 @@
             {
                 var words = NearestNeighbourWordExtractor.Instance.GetWords(letters);
                 Assert.Equal(expected, words.Select(w => w.TextOrientation));
+            }
+        }
+
+        [Fact]
+        public void LetterWithoutWidthStaysInItsWord()
+        {
+            var letters = CreateWord("ab", 0);
+            letters.Insert(1, CreateLetter("\u200b", letters[1].StartBaseLine, 0, 0));
+
+            var words = NearestNeighbourWordExtractor.Instance.GetWords(letters).ToArray();
+
+            Assert.Equal("a\u200bb", Assert.Single(words).Text);
+        }
+
+        [Theory]
+        [InlineData("1 0 0 1")]
+        [InlineData("0.866 0.5 -0.5 0.866")]
+        [InlineData("0 -1 1 0")]
+        public void TextWithFontSizeZeroIsNotAddedToWords(string rotation)
+        {
+            var content = $"BT {rotation} 300 400 Tm /F1 12 Tf (first) Tj /F1 0 Tf (hidden) Tj /F1 12 Tf ( last) Tj ET";
+
+            var bytes = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+
+            using (var document = PdfDocument.Open(bytes))
+            {
+                var letters = document.GetPage(1).Letters;
+                Assert.Equal("hidden", string.Concat(letters.Where(l => l.PointSize == 0 && l.TextOrientation == TextOrientation.Horizontal).Select(l => l.Value)));
+
+                var words = NearestNeighbourWordExtractor.Instance.GetWords(letters).Select(w => w.Text).ToArray();
+                Assert.Contains("first", words);
+                Assert.Contains("last", words);
             }
         }
     }

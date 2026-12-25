@@ -60,7 +60,7 @@
 
         /// <summary>
         /// Rotation angle of the rectangle. Counterclockwise, in degrees.
-        /// <para>-180 ≤ θ ≤ 180</para>
+        /// <para>-180 ≤ θ ≤ 180, 0 if the rectangle has neither width nor height.</para>
         /// </summary>
         public double Rotation => GetT() * 180 / Math.PI;
 
@@ -155,6 +155,12 @@
             if (!BottomRight.Equals(BottomLeft))
             {
                 return Math.Atan2(BottomRight.Y - BottomLeft.Y, BottomRight.X - BottomLeft.X);
+            }
+
+            if (Height == 0)
+            {
+                // a rectangle without width and height has no direction
+                return 0;
             }
 
             // handle the case where both bottom points are identical
