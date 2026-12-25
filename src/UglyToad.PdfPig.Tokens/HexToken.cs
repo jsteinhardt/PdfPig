@@ -2,7 +2,6 @@ namespace UglyToad.PdfPig.Tokens
 {
     using System;
     using System.Collections.Generic;
-    using System.Text;
 
     /// <summary>
     /// A token containing string data where the string is encoded as hexadecimal.
@@ -36,11 +35,14 @@ namespace UglyToad.PdfPig.Tokens
         };
 
         /// <summary>
-        /// The string contained in the hex data.
+        /// The string read as a text string (7.9.2.2), as by <see cref="StringToken.Data"/>, but without the zero
+        /// bytes of a string that has no byte order mark. Decoded on first use.
         /// </summary>
-        public string Data { get; }
+        public string Data => data ??= DecodeText();
 
         private readonly byte[] _bytes;
+
+        private string? data;
 
         /// <summary>
         /// The bytes of the hex data.
@@ -86,32 +88,15 @@ namespace UglyToad.PdfPig.Tokens
                 bytes[index++] = b;
             }
 
-            // PDF 2.0 added UTF-8, marked by a byte order mark, as a text string encoding, see ISO 32000-2, 7.9.2.2.
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-            {
-                Data = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-            }
-            // Handle UTF-16BE format strings.
-            else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                Data = Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
-            }
-            else
-            {
-                var builder = new StringBuilder();
-
-                foreach (var b in bytes)
-                {
-                    if (b != '\0')
-                    {
-                        builder.Append((char)b);
-                    }
-                }
-
-                Data = builder.ToString();
-            }
-
             _bytes = bytes;
+        }
+
+        private string DecodeText()
+        {
+            var text = new StringToken(_bytes).Data;
+
+            // Two-byte codes such as <00480069> are read without their zero bytes.
+            return StringToken.StartsWithByteOrderMark(_bytes) ? text : text.Replace("\0", string.Empty);
         }
 
         /// <summary>

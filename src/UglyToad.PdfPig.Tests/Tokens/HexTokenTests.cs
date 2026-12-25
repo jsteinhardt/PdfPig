@@ -19,6 +19,45 @@
         }
 
         [Theory]
+        [InlineData("4120852042907320A0", "A – B’s €")]
+        [InlineData("18191A1B1C1D1E1F", "˘ˇˆ˙˝˛˚˜")]
+        [InlineData("FEFF00412013", "A–")]
+        [InlineData("FFFE41001320", "A–")]
+        [InlineData("EFBBBF41E28093", "A–")]
+        public void ReadsTheSameTextAsAStringTokenOfTheSameBytes(string input, string expected)
+        {
+            var token = new HexToken(input.AsSpan());
+
+            Assert.Equal(expected, token.Data);
+            Assert.Equal(new StringToken(token.Bytes.ToArray()).Data, token.Data);
+        }
+
+        [Fact]
+        public void ReadsEachByteAsAStringTokenDoes()
+        {
+            for (var i = 1; i <= 255; i++)
+            {
+                Assert.Equal(new StringToken([(byte)i]).Data, new HexToken(i.ToString("X2").AsSpan()).Data);
+            }
+        }
+
+        [Fact]
+        public void ByteThatPdfDocEncodingDoesNotDefineMakesTheStringLatin1()
+        {
+            Assert.Equal("A\u0085\u007F", new HexToken("41857F".AsSpan()).Data);
+        }
+
+        [Fact]
+        public void LeavesOutZeroBytesOfStringsWithoutAByteOrderMark()
+        {
+            Assert.Equal("Hi", new HexToken("00480069".AsSpan()).Data);
+            Assert.Equal("\u0085", new HexToken("0085".AsSpan()).Data);
+
+            Assert.Equal("H\0", new HexToken("FEFF00480000".AsSpan()).Data);
+            Assert.Equal("H\0", new HexToken("FFFE48000000".AsSpan()).Data);
+        }
+
+        [Theory]
         [InlineData("0003", 3)]
         [InlineData("0011", 17)]
         [InlineData("0024", 36)]

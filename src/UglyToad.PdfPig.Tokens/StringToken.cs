@@ -114,7 +114,7 @@ namespace UglyToad.PdfPig.Tokens
         private static bool HasUtf16LittleEndianByteOrderMark(byte[] bytes)
             => bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
 
-        private static bool StartsWithByteOrderMark(byte[] bytes)
+        internal static bool StartsWithByteOrderMark(byte[] bytes)
             => HasUtf8ByteOrderMark(bytes)
                || HasUtf16BigEndianByteOrderMark(bytes)
                || HasUtf16LittleEndianByteOrderMark(bytes);
