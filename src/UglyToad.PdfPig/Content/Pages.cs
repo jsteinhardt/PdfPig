@@ -2,10 +2,13 @@
 {
     using Core;
     using Filters;
+    using Geometry;
     using Outline.Destinations;
     using Parser;
+    using Parser.Parts;
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using System.Threading;
     using Tokenization.Scanner;
     using Tokens;
@@ -91,6 +94,17 @@
                 if (currentNode.NodeDictionary.TryGet(NameToken.MediaBox, pdfScanner, out ArrayToken? mediaBox))
                 {
                     pageTreeMembers.MediaBox = new MediaBox(mediaBox.ToRectangle(pdfScanner));
+                }
+
+                if (currentNode.NodeDictionary.TryGet(NameToken.CropBox, pdfScanner, out ArrayToken? cropBox)
+                    && cropBox.Length == 4
+                    && cropBox.Data.All(x => DirectObjectFinder.TryGet(x, pdfScanner, out NumericToken? _)))
+                {
+                    var bounds = cropBox.ToRectangle(pdfScanner).Normalise();
+                    if (bounds.Area > 0)
+                    {
+                        pageTreeMembers.CropBox = new CropBox(bounds);
+                    }
                 }
 
                 if (currentNode.NodeDictionary.TryGet(NameToken.Rotate, pdfScanner, out NumericToken? rotateToken))

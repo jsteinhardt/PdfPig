@@ -1,5 +1,8 @@
 ﻿namespace UglyToad.PdfPig.Tests.Integration
 {
+    using Content;
+    using PdfPig.Core;
+
     public class RotationAndCroppingTests
     {
         [Fact]
@@ -91,6 +94,92 @@
                 // Media box is reported unchanged.
                 Assert.Equal(new UglyToad.PdfPig.Core.PdfPoint(0, 0), page.MediaBox.Bounds.BottomLeft);
                 Assert.Equal(new UglyToad.PdfPig.Core.PdfPoint(100, 100), page.MediaBox.Bounds.TopRight);
+            }
+        }
+
+        [Theory]
+        [InlineData("/CropBox [100 100 500 700]", "", "")]
+        [InlineData("/CropBox [0 0 50 50]", "/CropBox [100 100 500 700]", "")]
+        [InlineData("/CropBox [0 0 50 50]", "/CropBox [0 0 60 60]", "/CropBox [100 100 500 700]")]
+        [InlineData("/CropBox [100 100 500 700]", "/CropBox null", "/CropBox null")]
+        [InlineData("/CropBox 7 0 R", "", "")]
+        [InlineData("/CropBox [100 100 8 0 R 9 0 R]", "", "")]
+        [InlineData("/CropBox [500 700 100 100]", "", "")]
+        public void CropBoxIsInheritedFromTheNearestNode(string rootEntries, string nodeEntries, string pageEntries)
+        {
+            var page = GetPage(rootEntries, nodeEntries, pageEntries);
+            var pageWithCropBox = GetPage("", "", "/CropBox [100 100 500 700]");
+
+            Assert.Equal(new PdfRectangle(100, 100, 500, 700), page.CropBox.Bounds);
+            Assert.Equal(400, page.Width);
+            Assert.Equal(600, page.Height);
+
+            // The text starts at 150, 200 in the media box.
+            Assert.Equal(new PdfPoint(50, 100), page.Letters[0].StartBaseLine);
+            Assert.Equal(pageWithCropBox.GetWords().Select(w => w.BoundingBox), page.GetWords().Select(w => w.BoundingBox));
+        }
+
+        [Fact]
+        public void InheritedCropBoxOfRotatedPage()
+        {
+            var page = GetPage("/CropBox [100 100 500 700] /Rotate 90", "", "");
+            var pageWithCropBox = GetPage("/Rotate 90", "", "/CropBox [100 100 500 700]");
+
+            Assert.Equal(600, page.Width);
+            Assert.Equal(400, page.Height);
+            Assert.Equal(new PdfPoint(100, 350), page.Letters[0].StartBaseLine);
+            Assert.Equal(pageWithCropBox.Letters.Select(l => l.BoundingBox), page.Letters.Select(l => l.BoundingBox));
+        }
+
+        [Theory]
+        [InlineData("/CropBox [100 100 900 900]")]
+        [InlineData("/CropBox [900 900 100 100]")]
+        public void InheritedCropBoxIsClippedToMediaBox(string cropBox)
+        {
+            var page = GetPage(cropBox, "", "");
+
+            Assert.Equal(new PdfRectangle(100, 100, 600, 800), page.CropBox.Bounds);
+        }
+
+        [Theory]
+        [InlineData("/CropBox [100 100 500]")]
+        [InlineData("/CropBox [100 100 500 700 900]")]
+        [InlineData("/CropBox [100 100 /A 700]")]
+        [InlineData("/CropBox [100 100 99 0 R 700]")]
+        [InlineData("/CropBox 99 0 R")]
+        [InlineData("/CropBox 500")]
+        [InlineData("/CropBox [0 0 0 0]")]
+        [InlineData("/CropBox [100 100 100 700]")]
+        public void InvalidInheritedCropBoxIsIgnored(string cropBox)
+        {
+            var page = GetPage(cropBox, "", "");
+
+            Assert.Equal(page.MediaBox.Bounds, page.CropBox.Bounds);
+            Assert.Equal(new PdfPoint(150, 200), page.Letters[0].StartBaseLine);
+
+            page = GetPage("/CropBox [100 100 500 700]", cropBox, "");
+
+            Assert.Equal(new PdfRectangle(100, 100, 500, 700), page.CropBox.Bounds);
+        }
+
+        private static Page GetPage(string rootEntries, string nodeEntries, string pageEntries)
+        {
+            const string content = "BT /F1 12 Tf 150 200 Td (Hello World) Tj ET";
+
+            var bytes = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                $"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 600 800] {rootEntries} >>",
+                $"<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Count 1 {nodeEntries} >>",
+                $"<< /Type /Page /Parent 3 0 R /Contents 5 0 R /Resources << /Font << /F1 6 0 R >> >> {pageEntries} >>",
+                $"<< /Length {content.Length} >>\nstream\n{content}\nendstream",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                "[100 100 500 700]",
+                "500",
+                "700");
+
+            using (var document = PdfDocument.Open(bytes))
+            {
+                return document.GetPage(1);
             }
         }
 

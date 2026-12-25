@@ -286,7 +286,7 @@
             }
             else
             {
-                cropBox = pageTreeMembers.GetCropBox() ?? new CropBox(mediaBox.Bounds);
+                cropBox = pageTreeMembers.CropBox ?? new CropBox(mediaBox.Bounds);
             }
 
             // PDF 2.0 (ISO 32000-2:2020), 14.11.2 "Page boundaries": if the bounds of the crop box

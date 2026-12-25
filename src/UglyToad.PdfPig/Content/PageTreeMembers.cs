@@ -10,15 +10,15 @@ namespace UglyToad.PdfPig.Content
     /// </summary>
     public sealed class PageTreeMembers
     {
-        internal CropBox GetCropBox()
-        {
-            return null;
-        }
-
         /// <summary>
         /// The page media box.
         /// </summary>
         public MediaBox MediaBox { get; internal set; }
+
+        /// <summary>
+        /// The page crop box, not clipped to the <see cref="MediaBox"/>. <c>null</c> if there is none.
+        /// </summary>
+        public CropBox CropBox { get; internal set; }
 
         /// <summary>
         /// The page rotation.
