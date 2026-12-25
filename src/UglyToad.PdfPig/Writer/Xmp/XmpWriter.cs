@@ -37,6 +37,9 @@ namespace UglyToad.PdfPig.Writer.Xmp
 
         private const string PdfAIdentificationExtensionPrefix = "pdfaid";
         internal const string PdfAIdentificationExtensionNamespace = "http://www.aiim.org/pdfa/ns/id/";
+
+        private const string OrderedArray = "Seq";
+        private const string LanguageAlternative = "Alt";
         
         public static StreamToken GenerateXmpStream(
             PdfDocumentBuilder.DocumentInformationBuilder builder, 
@@ -54,9 +57,9 @@ namespace UglyToad.PdfPig.Writer.Xmp
             AddElementsForSchema(rdfDescriptionElement, DublinCorePrefix, DublinCoreNamespace, builder,
                 [
                     new SchemaMapper("format", b => "application/pdf"),
-                    new SchemaMapper("creator", b => b.Author),
-                    new SchemaMapper("description", b => b.Subject),
-                    new SchemaMapper("title", b => b.Title)
+                    new SchemaMapper("creator", b => b.Author, OrderedArray),
+                    new SchemaMapper("description", b => b.Subject, LanguageAlternative),
+                    new SchemaMapper("title", b => b.Title, LanguageAlternative)
                 ]);
 
             // XMP Basic Schema
@@ -115,8 +118,20 @@ namespace UglyToad.PdfPig.Writer.Xmp
                     continue;
                 }
 
-                parent.Add(new XElement(xns + mapper.Name, value));
+                parent.Add(new XElement(xns + mapper.Name, mapper.ArrayType is null ? (object)value : GetArrayElement(mapper.ArrayType, value)));
             }
+        }
+
+        private static XElement GetArrayElement(string arrayType, string text)
+        {
+            XNamespace rdf = RdfNamespace;
+            var item = new XElement(rdf + "li", text);
+            if (arrayType == LanguageAlternative)
+            {
+                item.Add(new XAttribute(XNamespace.Xml + "lang", "x-default"));
+            }
+
+            return new XElement(rdf + arrayType, item);
         }
 
         private static XElement GetVersionAndConformanceLevelIdentificationElement(XNamespace rdf, XAttribute emptyRdfAbout, PdfAStandard standard)
@@ -231,10 +246,16 @@ namespace UglyToad.PdfPig.Writer.Xmp
 
             public Func<PdfDocumentBuilder.DocumentInformationBuilder, string?> ValueFunc { get; }
 
-            public SchemaMapper(string name, Func<PdfDocumentBuilder.DocumentInformationBuilder, string?> valueFunc)
+            /// <summary>
+            /// The type of the array that has the value as its only item, or null if the property is not an array.
+            /// </summary>
+            public string? ArrayType { get; }
+
+            public SchemaMapper(string name, Func<PdfDocumentBuilder.DocumentInformationBuilder, string?> valueFunc, string? arrayType = null)
             {
                 Name = name;
                 ValueFunc = valueFunc;
+                ArrayType = arrayType;
             }
         }
 

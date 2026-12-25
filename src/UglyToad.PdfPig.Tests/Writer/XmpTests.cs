@@ -31,6 +31,20 @@
         }
 
         [Fact]
+        public void TitleAuthorAndSubjectAreArraysInXmp()
+        {
+            string xmp = BuildXmp(new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A2B,
+                DocumentInformation = { Title = "Quarterly report", Author = "Jane Doe", Subject = "Figures & outlook" }
+            }).ToString(SaveOptions.DisableFormatting);
+
+            Assert.Contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Quarterly report</rdf:li></rdf:Alt></dc:title>", xmp);
+            Assert.Contains("<dc:creator><rdf:Seq><rdf:li>Jane Doe</rdf:li></rdf:Seq></dc:creator>", xmp);
+            Assert.Contains("<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">Figures &amp; outlook</rdf:li></rdf:Alt></dc:description>", xmp);
+        }
+
+        [Fact]
         public void CustomXmpInfoIsMergedIntoPdfADocumentXmp()
         {
             using (PdfDocument simpleDocument = PdfDocument.Open(BuildPdfA2aDocument()))
@@ -100,6 +114,17 @@
                 pdfDocumentBuilder.AddPage(pdfPigDocument, 1);
 
                 return pdfDocumentBuilder.Build();
+            }
+        }
+
+        private static XDocument BuildXmp(PdfDocumentBuilder pdfDocumentBuilder)
+        {
+            pdfDocumentBuilder.AddPage(PageSize.A4);
+
+            using (PdfDocument document = PdfDocument.Open(pdfDocumentBuilder.Build()))
+            {
+                Assert.True(document.TryGetXmpMetadata(out XmpMetadata xmpMetadata));
+                return xmpMetadata.GetXDocument();
             }
         }
     }
