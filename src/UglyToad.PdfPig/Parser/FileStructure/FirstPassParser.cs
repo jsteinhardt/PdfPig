@@ -13,7 +13,7 @@ internal static partial class FirstPassParser
     public static FirstPassResults Parse(
         FileHeaderOffset fileHeaderOffset,
         IInputBytes input,
-        ISeekableTokenScanner scanner,
+        CoreTokenScanner scanner,
         IFilterProvider filterProvider,
         ILog? log = null)
     {
@@ -134,7 +134,7 @@ internal static partial class FirstPassParser
     private static IReadOnlyList<IXrefSection> GetXrefPartsDirectly(
         FileHeaderOffset offset,
         IInputBytes input,
-        ISeekableTokenScanner scanner,
+        CoreTokenScanner scanner,
         IFilterProvider filterProvider,
         StartXRefLocation startLocation,
         List<int> primarySectionIndices,
@@ -207,7 +207,7 @@ internal static partial class FirstPassParser
     private static IXrefSection? GetXrefStreamOrTable(
         FileHeaderOffset fileHeaderOffset,
         IInputBytes input,
-        ISeekableTokenScanner scanner,
+        CoreTokenScanner scanner,
         IFilterProvider filterProvider,
         long location,
         ILog log)

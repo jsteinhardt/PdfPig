@@ -180,6 +180,20 @@ public class DocumentRevisionTests
     }
 
     [Fact]
+    public void LocallyCorrectedXrefStreamOffsetLeavesTheBoundaryUnconfirmed()
+    {
+        var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+        var declaredOffset = bytes.AsSpan().LastIndexOf("1421"u8);
+        "1422"u8.CopyTo(bytes.AsSpan(declaredOffset));
+
+        using var document = PdfDocument.Open(bytes);
+        var revision = Assert.Single(document.Structure.Revisions);
+        Assert.Equal(1421, Assert.Single(revision.CrossReferenceParts).Offset);
+        Assert.Null(revision.EofEndOffset);
+        Assert.Null(revision.EndOffset);
+    }
+
+    [Fact]
     public void RecoveredXrefStreamLengthLeavesTheBoundaryUnconfirmed()
     {
         var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));

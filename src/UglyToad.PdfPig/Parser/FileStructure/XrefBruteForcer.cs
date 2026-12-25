@@ -27,7 +27,7 @@ internal static class XrefBruteForcer
 
     public static Result FindAllXrefsInFileOrder(
         IInputBytes bytes,
-        ISeekableTokenScanner scanner,
+        CoreTokenScanner scanner,
         IFilterProvider filterProvider,
         ILog log)
     {

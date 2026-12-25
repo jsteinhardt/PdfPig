@@ -163,6 +163,80 @@ public class XrefStreamParserTests
     }
 
     /// <summary>
+    /// The offset can point into the object number, right after it or to the whitespace before it.
+    /// </summary>
+    [Theory]
+    [InlineData("\n", "5", 0)]
+    [InlineData("\n", "5", 1)]
+    [InlineData("\n", "123", 1)]
+    [InlineData("\n", "123", 3)]
+    [InlineData("\n", "2147483647", 10)]
+    [InlineData("\n", "123", -1)]
+    [InlineData("\r\n", "123", -2)]
+    [InlineData("", "123", 0)]
+    [InlineData("", "123", 1)]
+    public void InexactOffsetIsCorrectedToTheStartOfTheObject(string whitespace, string objectNumber, int error)
+    {
+        var start = "endobj".Length + whitespace.Length;
+
+        var result = ReadAt(start + error, 0, "endobj" + whitespace + CreateObject(objectNumber));
+
+        Assert.NotNull(result);
+        Assert.Equal(0x0110, Assert.Single(result.ObjectOffsets).Value.Value1);
+        Assert.Equal(start, result.Offset);
+        Assert.Equal(error == 0 ? XrefOffsetCorrection.None : XrefOffsetCorrection.Random, result.CorrectionType);
+        Assert.Equal(-error, result.OffsetCorrection);
+    }
+
+    [Theory]
+    [InlineData("\n", 4)]
+    [InlineData("\n", -2)]
+    [InlineData("", -6)]
+    public void OffsetAwayFromTheObjectNumberReturnsNull(string whitespace, int error)
+    {
+        var start = "endobj".Length + whitespace.Length;
+
+        Assert.Null(ReadAt(start + error, 0, "endobj" + whitespace + CreateObject("123")));
+    }
+
+    /// <summary>
+    /// A longer run of digits is not an object number, and going back to its start in every section of a
+    /// damaged file would be slow.
+    /// </summary>
+    [Fact]
+    public void AtMostTenDigitsBeforeTheOffsetAreRead()
+    {
+        var digits = new string('1', 100);
+        var offset = "endobj\n".Length + digits.Length;
+
+        var result = ReadAt(offset, 0, "endobj\n" + CreateObject(digits));
+
+        Assert.NotNull(result);
+        Assert.Equal(offset - 10, result.Offset);
+    }
+
+    /// <summary>
+    /// With bytes before the file header a different object can be at the declared offset.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(0, 1)]
+    public void OffsetIsShiftedByTheFileHeaderOffsetWhenAnotherObjectIsThere(int distanceToOther, int error)
+    {
+        const string other = "7 0 obj\n<< /Type /ObjStm >>\nendobj\n";
+        var start = "endobj\n".Length + other.Length;
+        var declared = "endobj\n".Length + distanceToOther;
+
+        var result = ReadAt(declared, start + error - declared, "endobj\n" + other + CreateObject("12"));
+
+        Assert.NotNull(result);
+        Assert.Equal(start, result.Offset);
+        Assert.Equal(error == 0 ? XrefOffsetCorrection.FileHeaderOffset : XrefOffsetCorrection.Random, result.CorrectionType);
+        Assert.Equal(start - declared, result.OffsetCorrection);
+    }
+
+    /// <summary>
     /// Flate encodes <paramref name="data"/> as rows of <paramref name="columns"/> bytes, each led by
     /// the PNG filter type None.
     /// </summary>
@@ -182,6 +256,27 @@ public class XrefStreamParserTests
         var encoded = new FlateFilter().Encode(stream, new DictionaryToken(new Dictionary<NameToken, IToken>()));
 
         return OtherEncodings.BytesAsLatin1String(encoded.ToArray());
+    }
+
+    private static string CreateObject(string objectNumber)
+    {
+        return $"{objectNumber} 0 obj\n<< /Type /XRef /Size 2 /W [1 2 1] /Length {Data.Length} >>\nstream\n{Data}\nendstream\nendobj\n";
+    }
+
+    private static XrefStream? ReadAt(long offset, int fileHeaderOffset, string content)
+    {
+        var input = StringBytesTestConverter.Scanner(content);
+
+        // Leaves the scanner with the byte after the token, as reading startxref does.
+        input.scanner.MoveNext();
+
+        return XrefStreamParser.TryReadStreamAtOffset(
+            new FileHeaderOffset(fileHeaderOffset),
+            offset,
+            input.bytes,
+            input.scanner,
+            DefaultFilterProvider.Instance,
+            new TestingLog());
     }
 
     private static XrefStream? Read(string w, string data, string extraEntries = "", string size = "2")

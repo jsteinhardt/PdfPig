@@ -243,6 +243,28 @@ namespace UglyToad.PdfPig.Tests.Writer
         }
 
         [Theory]
+        [InlineData("1420")]
+        [InlineData("1422")]
+        [InlineData("1423")]
+        public void UpdateRefersToTheStartOfTheCrossReferenceStreamWhenStartxrefIsInexact(string startxref)
+        {
+            var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath("bookmarks-with-accented-characters.pdf"));
+
+            // The cross-reference stream starts at 1421 with 85 0 obj.
+            Encoding.ASCII.GetBytes(startxref).CopyTo(bytes, bytes.AsSpan().LastIndexOf("1421"u8));
+
+            using var document = PdfDocument.Open(bytes);
+            Assert.Equal(1421, document.Structure.XrefOffset);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            builder.AddObject(new StringToken("Added"));
+
+            using var updatedDocument = PdfDocument.Open(builder.Build());
+            Assert.Equal(1421, updatedDocument.Structure.CrossReferenceTable.Parts[0].Previous);
+            Assert.Equal(document.NumberOfPages, updatedDocument.NumberOfPages);
+        }
+
+        [Theory]
         [InlineData("data.pdf", 27833, CrossReferenceType.Table)] // 1 cross-reference table
         [InlineData("bookmarks-with-accented-characters.pdf", 1421, CrossReferenceType.Stream)] // 1 cross-reference stream
         [InlineData("cat-genetics.pdf", 516248, CrossReferenceType.Table)] // 10 cross-reference tables

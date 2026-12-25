@@ -60,6 +60,23 @@
             Assert.Equal(startxref, document.Structure.XrefOffset);
         }
 
+        [Theory]
+        [InlineData("annotation-comments.pdf", "/Prev", 13342, 13341)] // linearized
+        [InlineData("bold-italic.pdf", "/XRefStm", 99551, 99549)] // hybrid-reference file
+        public void PrevAndXRefStmCanPointToTheWhitespaceBeforeACrossReferenceStream(string documentName, string key, int offset, int inexactOffset)
+        {
+            var bytes = File.ReadAllBytes(IntegrationHelpers.GetDocumentPath(documentName));
+
+            // The inexact offset is right after the endobj that precedes the stream.
+            var entry = bytes.AsSpan().IndexOf(OtherEncodings.StringAsLatin1Bytes($"{key} {offset}"));
+            OtherEncodings.StringAsLatin1Bytes($"{key} {inexactOffset}").CopyTo(bytes, entry);
+
+            using var document = PdfDocument.Open(bytes);
+
+            Assert.False(document.Structure.CrossReferenceTable.IsBruteForced);
+            Assert.Contains(document.Structure.CrossReferenceTable.Parts, x => x.Offset == offset);
+        }
+
         [Fact]
         public void XrefOffsetIsTheLastCrossReferenceSectionInTheFileWhenFoundByBruteForce()
         {

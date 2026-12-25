@@ -15,7 +15,7 @@ internal static class XrefStreamParser
         FileHeaderOffset fileHeaderOffset,
         long xrefOffset,
         IInputBytes bytes,
-        ISeekableTokenScanner scanner,
+        CoreTokenScanner scanner,
         IFilterProvider filterProvider,
         ILog log)
     {
@@ -28,14 +28,14 @@ internal static class XrefStreamParser
         var offsetCorrection = 0L;
 
         bytes.Seek(xrefOffset);
-        if (!TryReadStreamObjAt(xrefOffset, scanner, out var dictToken)
+        if (!TryReadStreamObjAt(xrefOffset, bytes, scanner, out var dictToken, out var objectOffset)
             || dictToken == null)
         {
             log.Debug($"Did not find the stream at {xrefOffset} attempting correction");
-            var recovered = TryRecoverOffset(fileHeaderOffset, xrefOffset, scanner);
+            var recovered = TryRecoverOffset(fileHeaderOffset, xrefOffset, bytes, scanner);
 
             if (recovered == null
-                || !TryReadStreamObjAt(recovered.Value.correctOffset, scanner, out var streamDict)
+                || !TryReadStreamObjAt(recovered.Value.correctOffset, bytes, scanner, out var streamDict, out objectOffset)
                 || streamDict == null)
             {
                 return null;
@@ -48,10 +48,11 @@ internal static class XrefStreamParser
             xrefOffset = recovered.Value.correctOffset;
         }
 
-        if (!dictToken.TryGet(NameToken.Type, out NameToken dictType)
-            || dictType != NameToken.Xref)
+        if (objectOffset != xrefOffset)
         {
-            return null;
+            offsetCorrection += objectOffset - xrefOffset;
+            offsetCorrectionType = XrefOffsetCorrection.Random;
+            xrefOffset = objectOffset;
         }
 
         if (!dictToken.TryGet(NameToken.W, out ArrayToken dictArray))
@@ -154,18 +155,19 @@ internal static class XrefStreamParser
     /// <summary>
     /// The provided offset can frequently be close but not quite correct.
     /// The 2 most common failure modes are that the PDF content starts at some
-    /// non-zero offset in the file so all content is shifted by <param name="fileHeaderOffset"/> bytes
+    /// non-zero offset in the file so all content is shifted by <paramref name="fileHeaderOffset"/> bytes
     /// or we're within a few bytes of the offset but not directly at it.
     /// </summary>
     private static (long correctOffset, XrefOffsetCorrection correctionType)? TryRecoverOffset(
         FileHeaderOffset fileHeaderOffset,
         long xrefOffset,
-        ISeekableTokenScanner scanner)
+        IInputBytes bytes,
+        CoreTokenScanner scanner)
     {
         // If the %PDF- version header appears at some offset in the file then treat everything as shifted.
         if (fileHeaderOffset.Value > 0)
         {
-            if (TryReadStreamObjAt(xrefOffset + fileHeaderOffset.Value, scanner, out _))
+            if (TryReadStreamObjAt(xrefOffset + fileHeaderOffset.Value, bytes, scanner, out _, out _))
             {
                 return (xrefOffset + fileHeaderOffset.Value, XrefOffsetCorrection.FileHeaderOffset);
             }
@@ -419,16 +421,41 @@ internal static class XrefStreamParser
 #endif
     }
 
-    private static bool TryReadStreamObjAt(long offset, ISeekableTokenScanner scanner, out DictionaryToken? dictionary)
+    /// <summary>
+    /// Reads the dictionary of the cross-reference stream at the offset, which can also point into the object number,
+    /// right after it or to the whitespace before it. The object starts at <paramref name="objectOffset"/>.
+    /// </summary>
+    private static bool TryReadStreamObjAt(
+        long offset,
+        IInputBytes bytes,
+        CoreTokenScanner scanner,
+        out DictionaryToken? dictionary,
+        out long objectOffset)
     {
         dictionary = null;
+        objectOffset = offset;
 
         scanner.Seek(offset);
+
+        // While the byte before the offset is a digit, go back to the start of the object number (at most 10 digits).
+        for (var i = 0; i < 10 && ReadHelper.IsDigit(bytes.CurrentByte); i++)
+        {
+            scanner.Seek(--offset);
+        }
+
+        scanner.ClearPreReadByte();
+        if (!scanner.TryReadToken(out NumericToken _))
+        {
+            return false;
+        }
+
+        objectOffset = scanner.CurrentTokenStart;
         if (scanner.TryReadToken(out NumericToken _)
-            && scanner.TryReadToken(out NumericToken _)
             && scanner.TryReadToken(out OperatorToken opToken)
             && ReferenceEquals(opToken, OperatorToken.StartObject)
-            && scanner.TryReadToken(out DictionaryToken dictToken))
+            && scanner.TryReadToken(out DictionaryToken dictToken)
+            && dictToken.TryGet(NameToken.Type, out NameToken type)
+            && type == NameToken.Xref)
         {
             dictionary = dictToken;
             return true;

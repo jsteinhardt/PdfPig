@@ -119,7 +119,7 @@
 
         private static PdfDocument OpenDocument(
             IInputBytes inputBytes,
-            ISeekableTokenScanner scanner,
+            CoreTokenScanner scanner,
             ParsingOptions parsingOptions,
             StackDepthGuard stackDepthGuard)
         {
