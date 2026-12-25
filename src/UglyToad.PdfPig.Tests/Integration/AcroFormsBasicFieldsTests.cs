@@ -84,5 +84,26 @@
                 Assert.False(buttonOff.IsSelected);
             }
         }
+
+        [Fact]
+        public void NoButtonIsSelectedIfTheValueOfTheirFieldIsOff()
+        {
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 6 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "<< /FT /Btn /Ff 32768 /T (radio) /V /Off /Kids [5 0 R] >>",
+                "<< /Subtype /Widget /Parent 4 0 R /AS /Off >>",
+                "<< /FT /Btn /T (check) /V /Off /Kids [7 0 R] >>",
+                "<< /Subtype /Widget /Parent 6 0 R /AS /Off >>");
+
+            using var document = PdfDocument.Open(pdf);
+
+            Assert.True(document.TryGetForm(out var form));
+            var radioButtons = Assert.IsType<AcroRadioButtonsField>(form.Fields[0]);
+            Assert.False(Assert.IsType<AcroRadioButtonField>(Assert.Single(radioButtons.Children)).IsSelected);
+            var checkboxes = Assert.IsType<AcroCheckboxesField>(form.Fields[1]);
+            Assert.False(Assert.IsType<AcroCheckboxField>(Assert.Single(checkboxes.Children)).IsChecked);
+        }
     }
 }

@@ -516,7 +516,8 @@
             {
                 // The parent field's V entry holds a name object corresponding to the 
                 // appearance state of whichever child field is currently in the on state.
-                isChecked = appearanceStateName.Equals(valueToken);
+                isChecked = appearanceStateName.Equals(valueToken)
+                    && !string.Equals(appearanceStateName.Data, NameToken.Off, StringComparison.OrdinalIgnoreCase);
                 valueToken = appearanceStateName;
             }
             else
