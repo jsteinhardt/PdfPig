@@ -335,7 +335,8 @@
                 }
                 else if (DirectObjectFinder.TryGet(textValueToken, tokenScanner, out StreamToken? valueStreamToken))
                 {
-                    textValue = OtherEncodings.BytesAsLatin1String(valueStreamToken.Decode(filterProvider, tokenScanner).Span);
+                    // A text stream is encoded as a text string (7.9.3).
+                    textValue = new StringToken(valueStreamToken.Decode(filterProvider, tokenScanner).ToArray()).Data;
                 }
             }
 

@@ -52,6 +52,25 @@
             }
         }
 
+        [Theory]
+        [InlineData("412085>", "A –")]
+        [InlineData("FEFF004100202013>", "A –")]
+        [InlineData("EFBBBF4120E28093>", "A –")]
+        public void TextStreamIsDecodedAsATextString(string value, string expected)
+        {
+            var pdf = IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+                "<< /FT /Tx /T (a) /V 5 0 R >>",
+                $"<< /Length {value.Length} /Filter /ASCIIHexDecode >>\nstream\n{value}\nendstream");
+
+            using var document = PdfDocument.Open(pdf);
+
+            Assert.True(document.TryGetForm(out var form));
+            Assert.Equal(expected, Assert.IsType<AcroTextField>(Assert.Single(form.Fields)).Value);
+        }
+
         [Fact]
         public void TryGetGetsRadioButtonState()
         {
