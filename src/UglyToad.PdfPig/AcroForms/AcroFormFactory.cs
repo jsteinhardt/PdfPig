@@ -140,6 +140,7 @@
             // their kids when a kid is also listed here; a listed field already reached as a kid is not repeated.
             var visited = new HashSet<IndirectReference>();
             var fields = new Dictionary<IndirectReference, AcroFieldBase>(fieldsArray.Length);
+            var parents = new Dictionary<IndirectReference, (IndirectReference? parent, string? partialName)>();
 
             foreach (var root in roots.Where(r => !r.dictionary.ContainsKey(NameToken.Parent))
                          .Concat(roots.Where(r => r.dictionary.ContainsKey(NameToken.Parent))))
@@ -149,7 +150,14 @@
                     continue;
                 }
 
-                fields[root.reference] = GetAcroField(root.dictionary, catalog, new List<DictionaryToken>(0), visited);
+                var field = GetAcroField(root.dictionary, catalog, new List<DictionaryToken>(0), visited);
+                field.Reference = root.reference;
+                if (field.Information.Parent is not null)
+                {
+                    ReadParentNames(field.Information, root.reference, parents);
+                }
+
+                fields[root.reference] = field;
             }
 
             return new AcroForm(acroDictionary, signatureFlags, needAppearances, fields);
@@ -229,7 +237,10 @@
                     continue;
                 }
 
-                children.Add(GetAcroField(kid.dictionary, catalog, newParentDictionaries, visited));
+                var child = GetAcroField(kid.dictionary, catalog, newParentDictionaries, visited);
+                child.Reference = kid.reference;
+                child.Information.ParentInformation = information;
+                children.Add(child);
             }
 
             var fieldFlags = (uint) (fieldFlagsToken?.Long ?? 0);
@@ -313,6 +324,34 @@
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Reads the names of the parents of a field that is listed in /Fields although it has a parent. Fields can
+        /// share parents, so each parent is read once and kept in <paramref name="parents"/>.
+        /// </summary>
+        private void ReadParentNames(AcroFieldCommonInformation information, IndirectReference reference,
+            Dictionary<IndirectReference, (IndirectReference? parent, string? partialName)> parents)
+        {
+            var visited = new HashSet<IndirectReference> { reference };
+
+            while (visited.Count < MaxFieldDepth && information.Parent is { } parent && visited.Add(parent))
+            {
+                if (!parents.TryGetValue(parent, out var entries))
+                {
+                    if (DirectObjectFinder.TryGet(new IndirectReferenceToken(parent), tokenScanner, out DictionaryToken? dictionary))
+                    {
+                        dictionary.TryGet(NameToken.Parent, out IndirectReferenceToken parentReferenceToken);
+                        dictionary.TryGetOptionalStringDirect(NameToken.T, tokenScanner, out var partialFieldName);
+                        entries = (parentReferenceToken?.Data, partialFieldName);
+                    }
+
+                    parents.Add(parent, entries);
+                }
+
+                information.ParentInformation = new AcroFieldCommonInformation(entries.parent, entries.partialName, null, null);
+                information = information.ParentInformation;
+            }
         }
 
         private AcroFieldBase GetTextField(DictionaryToken fieldDictionary, NameToken fieldType, uint fieldFlags, 

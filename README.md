@@ -348,6 +348,8 @@ This will return `false` if the document does not contain a form.
 
 The fields can be accessed using the `AcroForm`'s `Fields` property. Since the form is defined at the document level this will return fields from all pages in the document. Fields are of the types defined by the enum `AcroFieldType`, for example `PushButton`, `Checkbox`, `Text`, etc.
 
+The name that identifies a field, for example `address.city`, is `field.Information.FullyQualifiedName`. The reference to the object of a field in the document is `field.Reference`, for example to replace it with [`PdfIncrementalUpdateBuilder`](#incremental-updates).
+
 Please note the forms are readonly and values cannot be changed or added using PdfPig.
 
 To read the original field dictionaries, enumerate the form tree from the catalog entry. A PDF null or undefined root yields no nodes. Otherwise the traversal includes the root and visits children in breadth-first order. The AcroForm rules defer entries in `/Fields` that declare `/Parent` so that a field listed twice can inherit through its parent.

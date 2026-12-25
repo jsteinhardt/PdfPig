@@ -21,17 +21,19 @@
 
                 foreach (var field in page1Fields)
                 {
+                    var name = field.Information.FullyQualifiedName;
+
                     switch (field)
                     {
                         case AcroTextField text:
-                            Console.WriteLine($"Found text field on page 1 with text: {text.Value}.");
+                            Console.WriteLine($"Found text field '{name}' on page 1 with text: {text.Value}.");
                             break;
                         case AcroCheckboxesField cboxes:
-                            Console.WriteLine($"Found checkboxes field on page 1 with {cboxes.Children.Count} checkboxes.");
+                            Console.WriteLine($"Found checkboxes field '{name}' on page 1 with {cboxes.Children.Count} checkboxes.");
                             break;
                         case AcroListBoxField listbox:
                             var opts = string.Join(", ", listbox.Options.Select(x => x.Name));
-                            Console.WriteLine($"Found listbox field on page 1 with options: {opts}.");
+                            Console.WriteLine($"Found listbox field '{name}' on page 1 with options: {opts}.");
                             break;
                     }
                 }

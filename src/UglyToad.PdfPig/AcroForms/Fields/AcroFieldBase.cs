@@ -15,6 +15,12 @@
         public DictionaryToken Dictionary { get; }
 
         /// <summary>
+        /// The reference to this field in the document, or <see langword="null"/> if the field was not read from one.
+        /// The object has only the entries of the field itself, <see cref="Dictionary"/> also those the field inherits.
+        /// </summary>
+        public IndirectReference? Reference { get; internal set; }
+
+        /// <summary>
         /// The <see cref="string"/> representing the type of this field in PDF format.
         /// </summary>
         public string RawFieldType { get; }
