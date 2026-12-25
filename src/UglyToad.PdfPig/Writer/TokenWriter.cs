@@ -473,16 +473,50 @@
         /// <param name="outputStream"></param>
         protected virtual void WriteNumber(NumericToken number, Stream outputStream)
         {
-            if (!number.HasDecimalPlaces)
+            if (number.HasDecimalPlaces)
             {
-                WriteInt(number.Int, outputStream);
+                Span<byte> buffer = stackalloc byte[32]; // a decimal has at most a sign, 29 digits and a point
+                Utf8Formatter.TryFormat(ToDecimal(number.Data), buffer, out int byteWritten);
+                outputStream.Write(buffer.Slice(0, byteWritten));
             }
-            else
+            else if (Math.Abs(number.Data) is > int.MaxValue and < long.MaxValue)
+            {
+                WriteLong(number.Long, outputStream);
+            }
+            else if (Math.Abs(number.Data) is >= long.MaxValue and < double.PositiveInfinity)
             {
                 outputStream.WriteDouble(number.Data);
             }
+            else
+            {
+                WriteInt(number.Int, outputStream);
+            }
 
             WriteWhitespace(outputStream);
+        }
+
+        private static readonly string[] RealFormats = ["G15", "G16", "G17"];
+
+        /// <summary>
+        /// Get the number with 15 significant digits if these stand for the value, otherwise with 16 or 17. Unlike a double, a decimal is never formatted with an exponent.
+        /// </summary>
+        private static decimal ToDecimal(double value)
+        {
+            decimal number = 0;
+            foreach (var format in RealFormats)
+            {
+                // Not a cast, which does not round to 15 digits since .NET 11.
+                number = decimal.Parse(value.ToString(format, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+                var whole = decimal.Truncate(number);
+
+                // NumericTokenizer adds the digits after the point to those before it, which does not always give the closest double.
+                if ((double)number == value || (double)whole + (double)(number - whole) == value)
+                {
+                    break;
+                }
+            }
+
+            return number;
         }
 
         /// <summary>
@@ -594,7 +628,7 @@
         /// <param name="outputStream"></param>
         protected virtual void WriteInt(int value, Stream outputStream)
         {
-            Span<byte> buffer = stackalloc byte[10]; // max 10
+            Span<byte> buffer = stackalloc byte[11]; // max 11
             Utf8Formatter.TryFormat(value, buffer, out int byteWritten);
             outputStream.Write(buffer.Slice(0, byteWritten));
         }

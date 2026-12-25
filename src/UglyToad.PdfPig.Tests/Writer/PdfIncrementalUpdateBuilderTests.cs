@@ -136,6 +136,22 @@ namespace UglyToad.PdfPig.Tests.Writer
         }
 
         [Fact]
+        public void ReplacedPageKeepsTheNumbersOfItsMediaBox()
+        {
+            using var document = PdfDocument.Open(IntegrationHelpers.BuildPdf(
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                Pages,
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.303937007874 841.889763779528] >>"));
+            var page = new IndirectReference(3, 0);
+
+            var builder = new PdfIncrementalUpdateBuilder(document);
+            Assert.True(builder.TryGetObject(page, out var original));
+            builder.ReplaceObject(page, Assert.IsType<DictionaryToken>(original).With(NameToken.Rotate, new NumericToken(90)));
+
+            Assert.Contains("/MediaBox [ 0 0 595.303937007874 841.889763779528 ]", Encoding.ASCII.GetString(builder.Build()));
+        }
+
+        [Fact]
         public void ObjectNotInTheDocumentIsNotFound()
         {
             // A search of the file for object 99 would find the text in the content stream.
