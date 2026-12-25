@@ -134,7 +134,7 @@
         /// Estimation of within-line and between-line spacing.
         /// <para>This is the Docstrum algorithm's 1st step.</para>
         /// </summary>
-        /// <param name="words">The list of words.</param>
+        /// <param name="words">The list of words. Those without width and height are ignored.</param>
         /// <param name="wlBounds">Angle bounds for words to be considered as neighbours on the same line.</param>
         /// <param name="wlBinSize">The bin size used when building the within-line distances distribution.</param>
         /// <param name="blBounds">Angle bounds for words to be considered as neighbours on separate lines.</param>
@@ -155,6 +155,15 @@
 
             var withinLineDistList = new List<double>();
             var betweenLineDistList = new List<double>();
+
+            // Words without width and height, e.g. with font size 0, say nothing about the spacing
+            words = words.Where(w => w.BoundingBox.Width != 0 || w.BoundingBox.Height != 0).ToArray();
+            if (words.Count == 0)
+            {
+                withinLineDistance = double.NaN;
+                betweenLineDistance = double.NaN;
+                return false;
+            }
 
             // 1. Estimate within line and between line spacing
             KdTree<Word> kdTreeBottomLeft = new KdTree<Word>(words, w => w.BoundingBox.BottomLeft);
