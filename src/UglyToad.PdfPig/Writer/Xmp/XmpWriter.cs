@@ -2,8 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using UglyToad.PdfPig.Tokens;
+using UglyToad.PdfPig.Util;
 
 namespace UglyToad.PdfPig.Writer.Xmp
 {
@@ -65,12 +67,15 @@ namespace UglyToad.PdfPig.Writer.Xmp
             // XMP Basic Schema
             AddElementsForSchema(rdfDescriptionElement, XmpBasicPrefix, XmpBasicNamespace, builder,
                 [
-                    new SchemaMapper("CreatorTool", b => b.Creator)
+                    new SchemaMapper("CreatorTool", b => b.Creator),
+                    new SchemaMapper("CreateDate", b => GetXmpDate(b.CreationDate)),
+                    new SchemaMapper("ModifyDate", b => GetXmpDate(b.ModifiedDate))
                 ]);
 
             // Adobe PDF Schema
             AddElementsForSchema(rdfDescriptionElement, AdobePdfPrefix, AdobePdfNamespace, builder,
                 [
+                    new SchemaMapper("Keywords", b => b.Keywords),
                     new SchemaMapper("PDFVersion", b => version.ToString("F1", CultureInfo.InvariantCulture)),
                     new SchemaMapper("Producer", b => b.Producer)
                 ]);
@@ -118,6 +123,7 @@ namespace UglyToad.PdfPig.Writer.Xmp
                     continue;
                 }
 
+                value = RemoveInvalidCharacters(value);
                 parent.Add(new XElement(xns + mapper.Name, mapper.ArrayType is null ? (object)value : GetArrayElement(mapper.ArrayType, value)));
             }
         }
@@ -132,6 +138,38 @@ namespace UglyToad.PdfPig.Writer.Xmp
             }
 
             return new XElement(rdf + arrayType, item);
+        }
+
+        /// <summary>
+        /// Converts a PDF date to an XMP date. Returns null if the date cannot be read.
+        /// </summary>
+        private static string? GetXmpDate(string? date)
+        {
+            return date is not null && DateFormatHelper.TryParseDateTimeOffset(date, out var value)
+                ? value.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture)
+                : null;
+        }
+
+        /// <summary>
+        /// Removes the characters that XML does not allow, such as a NUL at the end of a title.
+        /// </summary>
+        private static string RemoveInvalidCharacters(string value)
+        {
+            var result = new StringBuilder(value.Length);
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (XmlConvert.IsXmlChar(value[i]))
+                {
+                    result.Append(value[i]);
+                }
+                else if (i + 1 < value.Length && XmlConvert.IsXmlSurrogatePair(value[i + 1], value[i]))
+                {
+                    result.Append(value, i, 2);
+                    i++;
+                }
+            }
+
+            return result.ToString();
         }
 
         private static XElement GetVersionAndConformanceLevelIdentificationElement(XNamespace rdf, XAttribute emptyRdfAbout, PdfAStandard standard)
@@ -274,21 +312,13 @@ namespace UglyToad.PdfPig.Writer.Xmp
                 XElement rdfMainNode = document.Descendants(XNamespace.Get(RdfNamespace) + "RDF").First();
                 XElement rdfCurrentNode = xdoc.Descendants(XNamespace.Get(RdfNamespace) + "RDF").First();
 
-                // Remove all children of rdf:Description which are already existing in the main node
+                // Remove all children and attributes of rdf:Description which are already existing in the main node
+                var existingNames = new HashSet<XName>(rdfMainNode.Elements().Elements().Select(x => x.Name));
                 var allDescriptions = rdfCurrentNode.Elements().ToList();
                 foreach (var description in allDescriptions)
                 {
-                    foreach (XElement descriptionElement in description.Elements().ToList())
-                    {
-                        if (rdfMainNode.
-                            Descendants(XNamespace.Get(RdfNamespace) + "Description").
-                            SelectMany(d => d.Descendants()).
-                            Select(mx => mx.Name).
-                            Contains(descriptionElement.Name))
-                        {
-                            descriptionElement.Remove();
-                        }
-                    }
+                    description.Elements().Where(x => existingNames.Contains(x.Name)).Remove();
+                    description.Attributes().Where(x => existingNames.Contains(x.Name)).Remove();
                 }
 
                 rdfMainNode.Add(allDescriptions);

@@ -11,6 +11,8 @@
         const string PdfaidNamespace = "http://www.aiim.org/pdfa/ns/id/";
         const string FtxFormsNamespace = "http://ns.ftx.com/forms/1.0/";
         const string FtxControldataNamespace = "http://ns.ftx.com/forms/1.0/controldata/";
+        const string DublinCoreNamespace = "http://purl.org/dc/elements/1.1/";
+        const string XmpBasicNamespace = "http://ns.adobe.com/xap/1.0/";
 
         [Fact]
         public void XmpInfoIsWrittenToPdfADocument()
@@ -42,6 +44,94 @@
             Assert.Contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Quarterly report</rdf:li></rdf:Alt></dc:title>", xmp);
             Assert.Contains("<dc:creator><rdf:Seq><rdf:li>Jane Doe</rdf:li></rdf:Seq></dc:creator>", xmp);
             Assert.Contains("<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">Figures &amp; outlook</rdf:li></rdf:Alt></dc:description>", xmp);
+        }
+
+        [Fact]
+        public void KeywordsAndDatesAreWrittenToXmp()
+        {
+            string xmp = BuildXmp(new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A1B,
+                DocumentInformation =
+                {
+                    Keywords = "report, figures",
+                    CreationDate = "D:20261224093000+01'00'",
+                    ModifiedDate = "D:20261225084500+01'00'"
+                }
+            }).ToString(SaveOptions.DisableFormatting);
+
+            Assert.Contains("<pdf:Keywords>report, figures</pdf:Keywords>", xmp);
+            Assert.Contains("<xmp:CreateDate>2026-12-24T09:30:00+01:00</xmp:CreateDate>", xmp);
+            Assert.Contains("<xmp:ModifyDate>2026-12-25T08:45:00+01:00</xmp:ModifyDate>", xmp);
+        }
+
+        [Theory]
+        [InlineData("D:20261225084500-03'30", "2026-12-25T08:45:00-03:30")]
+        [InlineData("D:20261225084500Z", "2026-12-25T08:45:00+00:00")]
+        // A date without an offset is GMT (ISO 32000-1, 7.9.4).
+        [InlineData("D:20261225084500", "2026-12-25T08:45:00+00:00")]
+        [InlineData("D:2026", "2026-01-01T00:00:00+00:00")]
+        [InlineData("25.12.2026 08:45", null)]
+        [InlineData("", null)]
+        public void DatesHaveTheFormOfXmpOrAreLeftOut(string date, string? expected)
+        {
+            XDocument xmp = BuildXmp(new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A1B,
+                DocumentInformation = { CreationDate = date, ModifiedDate = date }
+            });
+
+            Assert.Equal(expected, xmp.Descendants(XNamespace.Get(XmpBasicNamespace) + "CreateDate").SingleOrDefault()?.Value);
+            Assert.Equal(expected, xmp.Descendants(XNamespace.Get(XmpBasicNamespace) + "ModifyDate").SingleOrDefault()?.Value);
+        }
+
+        [Fact]
+        public void CharactersThatXmlDoesNotAllowAreLeftOutOfXmp()
+        {
+            XDocument xmp = BuildXmp(new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A1B,
+                DocumentInformation =
+                {
+                    Title = "Report\0",
+                    // A pair of surrogates is a character, a surrogate on its own is not.
+                    Keywords = "\u0004smile \ud83d\ude00 \ude00\ud83d"
+                }
+            });
+
+            Assert.Equal("Report", xmp.Descendants(XNamespace.Get(DublinCoreNamespace) + "title").Single().Value);
+            Assert.Equal("smile \ud83d\ude00 ", xmp.Descendants().Single(x => x.Name.LocalName == "Keywords").Value);
+        }
+
+        [Fact]
+        public void DocumentInformationReplacesTheSamePropertiesOfCustomXmp()
+        {
+            string xmp = BuildXmp(new PdfDocumentBuilder
+            {
+                ArchiveStandard = PdfAStandard.A2B,
+                DocumentInformation = { Title = "Quarterly report", Keywords = "report, figures" },
+                XmpMetadata = XDocument.Parse("""
+                    <x:xmpmeta xmlns:x="adobe:ns:meta/">
+                      <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                        <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"
+                          xmp:Rating="3" pdf:Keywords="custom keywords" />
+                        <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                          <dc:creator><rdf:Seq><rdf:li>Custom author</rdf:li></rdf:Seq></dc:creator>
+                          <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Custom title</rdf:li></rdf:Alt></dc:title>
+                        </rdf:Description>
+                      </rdf:RDF>
+                    </x:xmpmeta>
+                    """)
+            }).ToString(SaveOptions.DisableFormatting);
+
+            Assert.Contains("<rdf:li xml:lang=\"x-default\">Quarterly report</rdf:li>", xmp);
+            Assert.DoesNotContain("Custom title", xmp);
+            Assert.Contains("<pdf:Keywords>report, figures</pdf:Keywords>", xmp);
+            Assert.DoesNotContain("custom keywords", xmp);
+
+            // The information has no author and no rating.
+            Assert.Contains("<dc:creator><rdf:Seq><rdf:li>Custom author</rdf:li></rdf:Seq></dc:creator>", xmp);
+            Assert.Contains("xmp:Rating=\"3\"", xmp);
         }
 
         [Fact]
